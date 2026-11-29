@@ -83,6 +83,16 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
     private lateinit var btnRemoteVoice: MaterialButton
     private lateinit var btnBciConnectRemote: MaterialButton
     private lateinit var robotTestControls: LinearLayout
+
+    // Pestañas del panel controlador
+    private enum class ControllerTab { DRIVE, CONNECTION, MAP }
+    private var controllerTab = ControllerTab.CONNECTION
+    private lateinit var sectionDrive: View
+    private lateinit var sectionConnection: View
+    private lateinit var sectionMap: View
+    private lateinit var tabDrive: MaterialButton
+    private lateinit var tabConnection: MaterialButton
+    private lateinit var tabMap: MaterialButton
     private lateinit var robotEyes: RobotEyesView
     private lateinit var robotEyesFull: RobotEyesView
     private lateinit var fullEyesOverlay: View
@@ -459,6 +469,12 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
         btnRemoteVoice = findViewById(R.id.btnRemoteVoice)
         btnBciConnectRemote = findViewById(R.id.btnBciConnectRemote)
         robotTestControls = findViewById(R.id.robotTestControls)
+        sectionDrive = findViewById(R.id.sectionDrive)
+        sectionConnection = findViewById(R.id.sectionConnection)
+        sectionMap = findViewById(R.id.sectionMap)
+        tabDrive = findViewById(R.id.tabDrive)
+        tabConnection = findViewById(R.id.tabConnection)
+        tabMap = findViewById(R.id.tabMap)
         robotEyes = findViewById(R.id.robotEyes)
         robotEyesFull = findViewById(R.id.robotEyesFull)
         fullEyesOverlay = findViewById(R.id.fullEyesOverlay)
@@ -473,6 +489,9 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
 
     private fun bindUi() {
         findViewById<MaterialButton>(R.id.btnBack).setOnClickListener { returnToMain() }
+        tabDrive.setOnClickListener { selectControllerTab(ControllerTab.DRIVE) }
+        tabConnection.setOnClickListener { selectControllerTab(ControllerTab.CONNECTION) }
+        tabMap.setOnClickListener { selectControllerTab(ControllerTab.MAP) }
         btnControllerMode.setOnClickListener { selectRole(Role.CONTROLLER) }
         btnRobotMode.setOnClickListener { selectRole(Role.ROBOT) }
         findViewById<Button>(R.id.btnDiscover).setOnClickListener { ensurePermissionsAndDiscover(false) }
@@ -668,6 +687,9 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
         role = newRole
         controllerPanel.visibility = if (newRole == Role.CONTROLLER) View.VISIBLE else View.GONE
         robotPanel.visibility = if (newRole == Role.ROBOT) View.VISIBLE else View.GONE
+        if (newRole == Role.CONTROLLER) {
+            selectControllerTab(if (socketLink.isConnected()) ControllerTab.DRIVE else ControllerTab.CONNECTION)
+        }
         updateRoleButtons()
         setDetectionState(false, false)
 
@@ -1156,6 +1178,7 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
         if (connected) {
             txtWifiState.setChip("Wi‑Fi listo", ChipState.OK)
             if (role == Role.CONTROLLER) {
+                runOnUiThread { selectControllerTab(ControllerTab.DRIVE) }
                 setDetectionState(false, false)
                 sendRemoteMessage(RemoteMessage.DetectionOff)
                 startHeartbeat()
@@ -1170,6 +1193,7 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
             stopHeartbeatAndWatchdog()
             locationHelper?.stopLocationUpdates()
             if (role == Role.ROBOT) emergencyRobotStop("Socket de comandos desconectado.")
+            if (role == Role.CONTROLLER) runOnUiThread { selectControllerTab(ControllerTab.CONNECTION) }
             txtWifiState.setChip("Wi‑Fi", ChipState.IDLE)
         }
     }
@@ -1346,6 +1370,27 @@ class RemoteControlActivity : AppCompatActivity(), WifiDirectController.Callback
         txtUsbState.setChip("USB", ChipState.IDLE)
         txtVideoState.setChip("Video", ChipState.IDLE)
         txtDetectionState.setChip("Detección off", ChipState.IDLE)
+    }
+
+    private fun selectControllerTab(tab: ControllerTab) {
+        // Salir de "Conducir" detiene el robot: los botones de movimiento dejan de estar a la vista
+        if (controllerTab == ControllerTab.DRIVE && tab != ControllerTab.DRIVE && role == Role.CONTROLLER) {
+            stopAssistant()
+            sendRemoteMessage(RemoteMessage.Movement(MovementCommand.STOP))
+        }
+        controllerTab = tab
+        sectionDrive.visibility = if (tab == ControllerTab.DRIVE) View.VISIBLE else View.GONE
+        sectionConnection.visibility = if (tab == ControllerTab.CONNECTION) View.VISIBLE else View.GONE
+        sectionMap.visibility = if (tab == ControllerTab.MAP) View.VISIBLE else View.GONE
+        styleTab(tabDrive, tab == ControllerTab.DRIVE)
+        styleTab(tabConnection, tab == ControllerTab.CONNECTION)
+        styleTab(tabMap, tab == ControllerTab.MAP)
+        if (tab == ControllerTab.MAP) mapView.invalidate()
+    }
+
+    private fun styleTab(button: MaterialButton, selected: Boolean) {
+        button.backgroundTintList = ColorStateList.valueOf(color(if (selected) R.color.accent else R.color.accent_dark))
+        button.setTextColor(color(if (selected) R.color.bg_dark else R.color.text_primary))
     }
 
     private fun updateRoleButtons() {
